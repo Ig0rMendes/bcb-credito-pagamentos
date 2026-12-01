@@ -7,7 +7,7 @@
 #   5. dispara o Job do Databricks (bronze -> checagens -> silver -> gold -> checagens)
 #      e só marca sucesso se o Job terminar com SUCCESS
 #   6. coleta as séries de controle (IBC-Br, desemprego, Focus) e refaz a análise estatística.
-#      Não bloqueia o pipeline: se a API de controles falhar, os dados do Databricks já foram
+#      Roda mesmo se o Databricks falhar (só depende da coleta). Não bloqueia o pipeline: se a API de controles falhar, os dados do Databricks já foram
 #      atualizados e o passo aparece em amarelo. O relatório novo vai para o resumo da execução
 #      e para os arquivos de auditoria (o workflow só lê o repositório; não faz commit).
 #
@@ -55,6 +55,7 @@ jobs:
         run: pytest tests/test_transformacoes.py -v
 
       - name: 2. Coletar dados do BCB
+        id: coleta
         run: python src/coletar_dados.py
 
       - name: 3. Testar o SQL com os dados novos (DuckDB)
@@ -99,7 +100,12 @@ jobs:
           import json, os, sys
           texto = open("execucao_job.json").read().strip()
           if not texto:
-              sys.exit("O Databricks não devolveu informações da execução.")
+              dica = ("O Databricks recusou a execução (veja o erro acima). Se o erro diz 'currently disabled "
+                      "temporarily', é o limite de uso justo da versão gratuita: rode de novo no dia seguinte "
+                      "(Actions -> Pipeline mensal -> Run workflow). Os arquivos já foram enviados no passo 4.")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as resumo:
+                  resumo.write(f"## Job do Databricks\n- Resultado: **não iniciou**\n- {dica}\n")
+              sys.exit("O Databricks não devolveu informações da execução. " + dica)
           run = json.loads(texto)
           resultado = run.get("state", {}).get("result_state") \
               or run.get("status", {}).get("termination_details", {}).get("code")
@@ -113,6 +119,8 @@ jobs:
           exit $codigo
 
       - name: 6. Atualizar a análise estatística (controles + relatório)
+        # não depende do Databricks: roda sempre que a coleta do passo 2 deu certo
+        if: ${{ !cancelled() && steps.coleta.outcome == 'success' }}
         continue-on-error: true
         run: |
           python src/coletar_controles.py

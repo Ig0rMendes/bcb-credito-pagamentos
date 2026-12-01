@@ -1,13 +1,13 @@
 # Análise estatística: juros → inadimplência das empresas
 
-> Gerado automaticamente por `src/analise_estatistica.py` em 22/11/2026.
+> Gerado automaticamente por `src/analise_estatistica.py` em 01/12/2026.
 
 **Inadimplência PJ** = série SGS 21083: percentual da carteira de crédito a pessoas jurídicas com atraso acima de 90 dias. É uma razão (atrasos ÷ carteira), então também muda quando a carteira cresce ou encolhe.
 
 ## Resumo honesto
 
 - **A relação existe e resiste a controles, mas é imprecisa.** O juro real ajuda a explicar a inadimplência dos meses seguintes mesmo descontando atividade, desemprego, concessões de crédito e a pandemia. Sem os meses de 2020–2021, porém, o efeito fica perto de zero.
-- **Como previsão de magnitude, ajuda pouco.** Fora da amostra, só o modelo mais simples (apenas o juro real) erra menos que a previsão ingênua "vai ficar como está", e por pouco (10% a 16% conforme a janela). Somar inércia e controles piora a previsão.
+- **Como previsão de magnitude, ajuda pouco.** Fora da amostra, só o modelo mais simples (apenas o juro real) erra menos que a previsão ingênua "vai ficar como está", e por pouco (10% a 16% conforme a janela). Com inércia e controles, o resultado muda com a janela de teste: perde nas mais longas e ganha na mais curta.
 - **Serve como alerta de direção.** Quando o juro real ex ante subiu em 12 meses, a inadimplência subiu nos 6 meses seguintes em 72% dos meses (contra 27% sem o alerta). No período de teste, que não foi usado para escolher nada além do horizonte, foram 83% contra 38%.
 
 ## 1. Correlação por defasagem (descritivo)
@@ -74,7 +74,7 @@ Sensibilidade ao início do teste (ganho sobre "sem mudança"):
 | 2023 | +10% | -17% | -12% | -15% |
 | 2024 | +14% | -9% | +18% | +33% |
 
-- **Leitura:** só o modelo com apenas o juro real ganha da previsão ingênua nas três janelas, por uma margem pequena. Os modelos com inércia e controles explicam melhor o passado (seção 2), mas preveem pior: sinal de excesso de ajuste com poucos dados. A inércia atrapalha porque a inadimplência tende a voltar, não a continuar. **Conclusão: usar o juro real como sinal de direção, não como previsão de quanto a inadimplência vai mudar.**
+- **Leitura:** só o modelo com apenas o juro real ganha da previsão ingênua nas três janelas, por uma margem pequena. Os modelos com inércia e controles explicam melhor o passado (seção 2), mas fora da amostra ganham numa janela e perdem nas outras: sinal de excesso de ajuste com poucos dados. A inércia atrapalha porque a inadimplência tende a voltar, não a continuar. **Conclusão: usar o juro real como sinal de direção, não como previsão de quanto a inadimplência vai mudar.**
 
 ## 4. Regra de alerta (direção)
 

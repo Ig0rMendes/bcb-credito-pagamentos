@@ -42,7 +42,7 @@
               {
                 "textRuns": [
                   {
-                    "value": "2. Não usar a regressão para prever o tamanho da mudança: fora da amostra, o melhor modelo erra só 10% a 16% menos que supor \"sem mudança\", e modelos com mais variáveis erram mais.",
+                    "value": "2. Não usar a regressão para prever o tamanho da mudança: fora da amostra, só o modelo mais simples (apenas o juro real) erra menos que supor \"sem mudança\" em todas as janelas de teste, e só 10% a 16% menos. Modelos com mais variáveis ganham numa janela e perdem nas outras.",
                     "textStyle": {
                       "fontSize": "13pt",
                       "color": "#B6C2D6"

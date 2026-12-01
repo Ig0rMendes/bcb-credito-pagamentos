@@ -304,7 +304,8 @@ def relatorio(largo: pd.DataFrame, corr: pd.DataFrame, reg: pd.DataFrame, rob: d
         f"Sem os meses de 2020–2021, porém, o efeito fica perto de zero.",
         f"- **Como previsão de magnitude, ajuda pouco.** Fora da amostra, só o modelo mais simples (apenas o juro real) "
         f"erra menos que a previsão ingênua \"vai ficar como está\", e por pouco ({rob['ganho_min_simples']:.0f}% a "
-        f"{rob['ganho_max_simples']:.0f}% conforme a janela). Somar inércia e controles piora a previsão.",
+        f"{rob['ganho_max_simples']:.0f}% conforme a janela). Com inércia e controles, o resultado muda com a janela "
+        f"de teste: perde nas mais longas e ganha na mais curta.",
         f"- **Serve como alerta de direção.** Quando o juro real ex ante subiu em 12 meses, a inadimplência subiu nos "
         f"6 meses seguintes em {pct(regra['acerto_com_alerta'])} dos meses (contra {pct(regra['subida_sem_alerta'])} sem o alerta). "
         f"No período de teste, que não foi usado para escolher nada além do horizonte, foram {pct(regra_teste['acerto_com_alerta'])} "
@@ -398,7 +399,8 @@ def relatorio(largo: pd.DataFrame, corr: pd.DataFrame, reg: pd.DataFrame, rob: d
     texto += [
         "",
         "- **Leitura:** só o modelo com apenas o juro real ganha da previsão ingênua nas três janelas, por uma margem "
-        "pequena. Os modelos com inércia e controles explicam melhor o passado (seção 2), mas preveem pior: sinal de "
+        "pequena. Os modelos com inércia e controles explicam melhor o passado (seção 2), mas fora da amostra ganham numa "
+        "janela e perdem nas outras: sinal de "
         "excesso de ajuste com poucos dados. A inércia atrapalha porque a inadimplência tende a voltar, não a continuar. "
         "**Conclusão: usar o juro real como sinal de direção, não como previsão de quanto a inadimplência vai mudar.**",
         "",
