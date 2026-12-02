@@ -142,7 +142,7 @@
               {
                 "textRuns": [
                   {
-                    "value": "• Estatística: correlação com defasagem de 0 a 24 meses (amostra fixa de 94 meses, bootstrap de blocos), regressão com Newey-West, controles (atividade, desemprego, concessões, pandemia) e validação fora da amostra com janela expansiva.",
+                    "value": "• Estatística: correlação com defasagem de 0 a 24 meses (amostra fixa, a mesma para todas as defasagens, e bootstrap de blocos), regressão com Newey-West, controles (atividade, desemprego, concessões, pandemia) e validação fora da amostra com janela expansiva.",
                     "textStyle": {
                       "fontSize": "13pt",
                       "color": "#B6C2D6"

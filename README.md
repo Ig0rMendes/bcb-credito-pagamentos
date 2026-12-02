@@ -5,6 +5,10 @@
 
 > **Pergunta de negócio:** como os juros afetam a inadimplência das empresas, e como o Pix está mudando a forma como elas pagam?
 
+![Painel no Power BI: visão geral, filtro por natureza, juros → inadimplência, Pix e recomendações](docs/img/painel_demo.gif)
+
+*Painel em Power BI (20 s, dados da coleta de 20/11/2026). As capturas de cada página estão em [Painel no Power BI](#painel-no-power-bi).*
+
 ## Resultados principais
 
 Todos os números vêm dos dados do Banco Central (coleta de 20/11/2026; séries de controle em 22/11/2026). As tabelas gold foram conferidas contra cálculos independentes em pandas e em SQL local (DuckDB): isso garante que **os cálculos estão certos**, não que a relação estatística é forte. A força da relação está avaliada à parte, abaixo e em [`docs/analise_estatistica.md`](docs/analise_estatistica.md).
