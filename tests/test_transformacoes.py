@@ -130,3 +130,87 @@ def test_requisicao_se_identifica_com_user_agent_do_projeto(monkeypatch):
     monkeypatch.setattr("coletar_dados.requests.get", get_falso)
     assert buscar_json("https://exemplo", {}) == []
     assert enviados["User-Agent"].startswith("bcb-credito-pagamentos/")
+
+
+# --- Pix em blocos de meses (dez/2026: o download único de ~200 MB passou a dar 504 Gateway Time-out) ---
+
+from coletar_dados import baixar_pix, blocos_de_meses, parametros_bloco_pix  # noqa: E402
+
+
+def test_blocos_de_meses_cobrem_o_periodo_sem_buracos_nem_repeticao():
+    blocos = blocos_de_meses((2020, 11), (2026, 12), 6)
+    assert blocos[0] == (202011, 202104)
+    assert blocos[1] == (202105, 202110)
+    assert blocos[-1] == (202611, 202612)
+    meses = [a * 100 + m for a in range(2020, 2027) for m in range(1, 13) if 202011 <= a * 100 + m <= 202612]
+    cobertos = []
+    for ini, fim in blocos:
+        cobertos += [x for x in meses if ini <= x <= fim]
+    assert cobertos == meses  # cada mês exatamente uma vez, em ordem
+
+
+def test_bloco_que_vira_o_ano_e_bloco_final_curto():
+    assert blocos_de_meses((2024, 10), (2025, 1), 6) == [(202410, 202501)]
+    assert blocos_de_meses((2024, 1), (2024, 1), 6) == [(202401, 202401)]
+
+
+def test_parametros_usam_database_no_inicio_do_bloco():
+    p = parametros_bloco_pix(202305, 202310)
+    assert p["@Database"] == "'202305'"
+    assert p["$filter"] == "AnoMes ge 202305 and AnoMes le 202310"
+
+
+def _api_falsa(pedidos, falhas=None):
+    """Imita a API do Pix: devolve 2 linhas por mês do filtro (só até out/2026, como se nov/dez não existissem)."""
+    falhas = falhas if falhas is not None else {}
+
+    def get_falso(url, params=None, timeout=None, headers=None):
+        import json
+        import re
+        pedidos.append(params)
+        ini, fim = map(int, re.findall(r"\d{6}", params["$filter"]))
+        if falhas.get(ini, 0) > 0:
+            falhas[ini] -= 1
+            raise __import__("requests").ConnectionError("504 Gateway Time-out")
+        linhas = [{"AnoMes": m, "VALOR": 1.0, "QUANTIDADE": 1}
+                  for m in range(ini, fim + 1) if 1 <= m % 100 <= 12 and m <= 202610 for _ in range(2)]
+        return RespostaFalsa(json.dumps({"value": linhas}), tipo="application/json")
+    return get_falso
+
+
+def test_baixar_pix_junta_os_blocos(monkeypatch):
+    pedidos = []
+    monkeypatch.setattr("coletar_dados.requests.get", _api_falsa(pedidos))
+    registros = baixar_pix(date(2026, 12, 1))
+    assert len(pedidos) == 13                      # nov/2020 a dez/2026 em blocos de 6 meses
+    meses = sorted({r["AnoMes"] for r in registros})
+    assert meses[0] == 202011 and meses[-1] == 202610 and len(meses) == 72
+    assert len(registros) == 72 * 2               # nada repetido nem perdido
+
+
+def test_baixar_pix_tenta_de_novo_quando_o_servidor_falha(monkeypatch):
+    pedidos = []
+    monkeypatch.setattr("coletar_dados.requests.get", _api_falsa(pedidos, falhas={202305: 2}))
+    monkeypatch.setattr("coletar_dados.time.sleep", lambda s: None)  # não esperar de verdade no teste
+    registros = baixar_pix(date(2026, 12, 1))
+    assert len({r["AnoMes"] for r in registros}) == 72
+    assert len(pedidos) == 13 + 2                  # o bloco de mai/2023 precisou de 3 tentativas
+
+
+def test_baixar_pix_desiste_depois_de_4_tentativas(monkeypatch):
+    pedidos = []
+    monkeypatch.setattr("coletar_dados.requests.get", _api_falsa(pedidos, falhas={202011: 10}))
+    monkeypatch.setattr("coletar_dados.time.sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="504"):
+        baixar_pix(date(2026, 12, 1))
+    assert len(pedidos) == 4
+
+
+def test_baixar_pix_recusa_mes_fora_do_bloco(monkeypatch):
+    import json
+
+    def get_errado(url, params=None, timeout=None, headers=None):
+        return RespostaFalsa(json.dumps({"value": [{"AnoMes": 201901, "VALOR": 1.0, "QUANTIDADE": 1}]}), tipo="application/json")
+    monkeypatch.setattr("coletar_dados.requests.get", get_errado)
+    with pytest.raises(RuntimeError, match="fora do esperado"):
+        baixar_pix(date(2021, 1, 1))
