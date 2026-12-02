@@ -167,6 +167,8 @@ def _api_falsa(pedidos, falhas=None):
     def get_falso(url, params=None, timeout=None, headers=None):
         import json
         import re
+        from urllib.parse import parse_qs
+        params = {k: v[0] for k, v in parse_qs(params).items()}  # chega como texto, igual à API real
         pedidos.append(params)
         ini, fim = map(int, re.findall(r"\d{6}", params["$filter"]))
         if falhas.get(ini, 0) > 0:
@@ -214,3 +216,25 @@ def test_baixar_pix_recusa_mes_fora_do_bloco(monkeypatch):
     monkeypatch.setattr("coletar_dados.requests.get", get_errado)
     with pytest.raises(RuntimeError, match="fora do esperado"):
         baixar_pix(date(2021, 1, 1))
+
+
+def test_url_do_pix_usa_por_cento_20_e_nao_mais():
+    # dez/2026: com "+" no lugar do espaço, a API do BCB respondeu 400 (Bad Request) no GitHub Actions
+    import requests
+
+    from coletar_dados import URL_PIX, montar_consulta
+
+    url = requests.Request("GET", URL_PIX, params=montar_consulta(parametros_bloco_pix(202011, 202104))).prepare().url
+    assert "AnoMes%20ge%20202011%20and%20AnoMes%20le%20202104" in url
+    assert "+" not in url.split("?", 1)[1]
+
+
+def test_url_do_sgs_continua_igual():
+    import requests
+
+    from coletar_dados import URL_SGS, montar_consulta
+
+    params = {"formato": "json", "dataInicial": "01/01/2015", "dataFinal": "31/12/2024"}
+    antes = requests.Request("GET", URL_SGS.format(codigo=432), params=params).prepare().url
+    depois = requests.Request("GET", URL_SGS.format(codigo=432), params=montar_consulta(params)).prepare().url
+    assert antes == depois

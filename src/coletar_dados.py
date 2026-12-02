@@ -53,54 +53,23 @@ URL_PIX = (
     "EstatisticasTransacoesPix(Database=@Database)"
 )
 PIX_INICIO = (2020, 11)  # o Pix começou a operar em novembro de 2020
-# O Pix é baixado em blocos de 6 meses. Pedir tudo de uma vez (~200 MB) dava "504 Gateway Time-out"
-# quando o servidor do BCB estava lento (dez/2026). Testado na API: os blocos devolvem exatamente as
-# mesmas linhas, valores e quantidades do download completo; 6 meses levam ~70 s, 1 mês sozinho ~40 s.
-PIX_MESES_POR_BLOCO = 6
 
 # ---------------------------------------------------------------------------
 # Funções auxiliares
 # ---------------------------------------------------------------------------
 
 
-# Identificação honesta do cliente. Sem isso, o requests se apresenta como "python-requests/x.y",
-# e alguns sistemas de proteção contra robôs respondem com uma página HTML em vez do JSON
-# (aconteceu na 1ª execução no GitHub Actions, fora do Brasil).
-CABECALHOS = {
-    "User-Agent": "bcb-credito-pagamentos/1.0 (projeto de portfolio; +https://github.com/Ig0rMendes/bcb-credito-pagamentos)",
-    "Accept": "application/json",
-}
-
-
-def ler_json(resposta: requests.Response) -> list | dict:
-    """Converte a resposta em JSON. Se não for JSON, o erro mostra O QUE veio (status, tipo e começo do texto)."""
-    try:
-        return resposta.json()
-    except ValueError as erro:
-        inicio = resposta.text[:300].replace("\n", " ")
-        raise ValueError(
-            f"a resposta não é JSON (HTTP {resposta.status_code}, "
-            f"Content-Type: {resposta.headers.get('Content-Type', '?')}, {len(resposta.content)} bytes). "
-            f"Início da resposta: {inicio!r}"
-        ) from erro
-
-
-def buscar_json(
-    url: str, params: dict, tentativas: int = 3, timeout: int = 60, espera_base: int = 2
-) -> list | dict:
-    """Faz a requisição GET e devolve o JSON. Tenta de novo se a API falhar (ela às vezes oscila).
-
-    A espera entre tentativas cresce: espera_base, 2 x espera_base, 3 x espera_base... segundos.
-    """
+def buscar_json(url: str, params: dict, tentativas: int = 3, timeout: int = 60) -> list | dict:
+    """Faz a requisição GET e devolve o JSON. Tenta de novo se a API falhar (ela às vezes oscila)."""
     for tentativa in range(1, tentativas + 1):
         try:
-            resposta = requests.get(url, params=params, timeout=timeout, headers=CABECALHOS)
+            resposta = requests.get(url, params=params, timeout=timeout)
             resposta.raise_for_status()
-            return ler_json(resposta)
+            return resposta.json()
         except (requests.RequestException, ValueError) as erro:
             if tentativa == tentativas:
                 raise RuntimeError(f"Falha ao acessar {url} com {params}: {erro}") from erro
-            espera = espera_base * tentativa
+            espera = 2 * tentativa
             print(f"  aviso: tentativa {tentativa} falhou ({erro}). Tentando de novo em {espera}s...")
             time.sleep(espera)
     return []  # nunca chega aqui; só para o editor não reclamar
@@ -222,52 +191,14 @@ def coletar_sgs(hoje: date) -> pd.DataFrame:
     return pd.concat(tabelas, ignore_index=True)
 
 
-def blocos_de_meses(inicio: tuple[int, int], fim: tuple[int, int], tamanho: int) -> list[tuple[int, int]]:
-    """Quebra o intervalo de meses [inicio, fim] em blocos de `tamanho` meses, como pares AAAAMM (início, fim)."""
-    blocos = []
-    ano, mes = inicio
-    while (ano, mes) <= fim:
-        total = ano * 12 + (mes - 1) + tamanho - 1
-        ano_fim, mes_fim = min((total // 12, total % 12 + 1), fim)
-        blocos.append((ano * 100 + mes, ano_fim * 100 + mes_fim))
-        total += 1
-        ano, mes = total // 12, total % 12 + 1
-    return blocos
-
-
-def parametros_bloco_pix(inicio: int, fim: int) -> dict:
-    """Database = 1º mês do bloco (a API devolve "dali em diante") + filtro que corta no último mês do bloco.
-
-    Database no mesmo mês do filtro importa: filtrar um mês recente com Database=202011 faz o servidor
-    percorrer tudo desde 2020 e fica lento.
-    """
-    return {"@Database": f"'{inicio}'", "$filter": f"AnoMes ge {inicio} and AnoMes le {fim}", "$format": "json"}
-
-
-def baixar_pix(hoje: date, tamanho: int = PIX_MESES_POR_BLOCO) -> list[dict]:
-    """Baixa o Pix em blocos de meses. Mês ainda não publicado devolve lista vazia (testado), sem erro."""
-    registros: list[dict] = []
-    meses_vistos: set[int] = set()
-    blocos = blocos_de_meses(PIX_INICIO, (hoje.year, hoje.month), tamanho)
-    for numero, (ini, fim) in enumerate(blocos, start=1):
-        inicio_bloco = time.time()
-        resposta = buscar_json(URL_PIX, parametros_bloco_pix(ini, fim), tentativas=4, timeout=240, espera_base=20)
-        parte = resposta.get("value", []) if isinstance(resposta, dict) else []
-        meses = {int(r["AnoMes"]) for r in parte}
-        # cada mês tem de vir de um bloco só, e de dentro do intervalo pedido
-        if meses & meses_vistos or any(not ini <= m <= fim for m in meses):
-            raise RuntimeError(f"Pix: o bloco {ini}-{fim} devolveu meses fora do esperado: {sorted(meses)}")
-        meses_vistos |= meses
-        print(f"  bloco {numero}/{len(blocos)} ({ini} a {fim}): {len(parte)} linhas, "
-              f"{len(meses)} meses, {time.time() - inicio_bloco:.0f}s")
-        registros += parte
-    return registros
-
-
 def coletar_pix(hoje: date) -> pd.DataFrame:
+    # Uma única requisição: Database = mês inicial devolve todos os meses dali em diante.
+    # (Na 1ª versão eu pedia mês a mês, e cada resposta repetia todos os meses seguintes.)
     inicio = f"{PIX_INICIO[0]}{PIX_INICIO[1]:02d}"
-    print(f"  Baixando Pix desde {inicio} em blocos de {PIX_MESES_POR_BLOCO} meses (~70 s cada)...")
-    registros = baixar_pix(hoje)
+    params = {"@Database": f"'{inicio}'", "$format": "json"}
+    print(f"  Baixando Pix desde {inicio} (arquivo grande, ~200 MB; pode levar alguns minutos)...")
+    resposta = buscar_json(URL_PIX, params, timeout=300)
+    registros = resposta.get("value", []) if isinstance(resposta, dict) else []
     if not registros:
         return pd.DataFrame()
     (PASTA_RAW / "pix").mkdir(exist_ok=True)
